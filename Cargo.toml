@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/asr-engine",
+    "crates/captions-core",
+    "crates/obs-captions-suite",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+ureq = "2.12"
+earshot = "1.0"
+asr-engine = { path = "crates/asr-engine" }
+captions-core = { path = "crates/captions-core" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "none"
