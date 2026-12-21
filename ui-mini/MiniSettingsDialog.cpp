@@ -98,7 +98,7 @@ void MiniSettingsDialog::build_ui()
     auto *htitle = new QLabel("OBS Captions Mini", hdr_card);
     htitle->setStyleSheet(QString("font-size: 13px; font-weight: 700; color: %1; background: transparent; border: none;")
                               .arg(PlexusUi::css(t.text)));
-    auto *hsub = new QLabel(QString::fromUtf8("Local Vulkan / CPU live captions \xc2\xb7 v1.1.1"), hdr_card);
+    auto *hsub = new QLabel(QString::fromUtf8("Local Vulkan / CPU live captions \xc2\xb7 v1.1.2"), hdr_card);
     hsub->setStyleSheet(PlexusUi::mutedStyle(10));
     htxt->addWidget(htitle);
     htxt->addWidget(hsub);

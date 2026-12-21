@@ -6,7 +6,7 @@ pub mod settings;
 pub mod text;
 pub mod vad;
 
-pub use audio::{AudioPreprocessor, AudioRingBuffer, TARGET_SAMPLE_RATE};
+pub use audio::{AudioPreprocessor, AudioRingBuffer, SpscAudioRing, TARGET_SAMPLE_RATE};
 pub use models::{
     catalog_status, download_model, filename_for, is_downloaded, is_known_model, is_parakeet_model,
     legacy_models_dir, primary_models_dir, remove_model, resolve_existing_model_path,

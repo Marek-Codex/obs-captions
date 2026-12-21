@@ -11,8 +11,8 @@ use asr_engine::{
 };
 use captions_core::{
     chunk_for_cea608, is_known_model, is_parakeet_model, resolve_existing_model_path,
-    AudioPreprocessor, AudioRingBuffer, CaptionGateMode, LiveFileWriter, PluginSettings,
-    SegmentEvent, SegmenterConfig, SpeechSegmenter, TextProcessor, TranscriptWriter, VadDetector,
+    AudioPreprocessor, CaptionGateMode, LiveFileWriter, PluginSettings, SegmentEvent,
+    SegmenterConfig, SpscAudioRing, SpeechSegmenter, TextProcessor, TranscriptWriter, VadDetector,
     YouTubeIngestClient, FRAME_SAMPLES, FRAME_SEC,
 };
 use serde::Serialize;
@@ -82,6 +82,7 @@ pub struct StatusSnapshot {
     pub fell_back_to_cpu: bool,
     pub state: String,
     pub message: String,
+    pub dropped_audio_samples: u64,
 }
 
 impl Default for StatusSnapshot {
@@ -99,6 +100,7 @@ impl Default for StatusSnapshot {
             fell_back_to_cpu: false,
             state: "Not configured".to_string(),
             message: "Choose a source, download a model, and click Apply.".to_string(),
+            dropped_audio_samples: 0,
         }
     }
 }
@@ -137,15 +139,14 @@ struct JobQueueState {
     running: bool,
 }
 
-struct CaptureShared {
-    preprocessor: AudioPreprocessor,
-    ring: AudioRingBuffer,
-    channels: usize,
+struct CaptureContext {
+    preprocessor: Mutex<AudioPreprocessor>,
+    ring: Arc<SpscAudioRing>,
 }
 
 struct ObsCaptureHandle {
     source: *mut obs_source_t,
-    shared: Box<Mutex<CaptureShared>>,
+    ctx: Box<CaptureContext>,
 }
 
 unsafe impl Send for ObsCaptureHandle {}
@@ -168,12 +169,11 @@ impl ObsCaptureHandle {
                 48_000
             }
         };
-        let shared = Box::new(Mutex::new(CaptureShared {
-            preprocessor: AudioPreprocessor::new(sr),
-            ring: AudioRingBuffer::with_capacity(16_000 * 8),
-            channels: 2,
-        }));
-        let param = (&*shared as *const Mutex<CaptureShared>) as *mut c_void;
+        let ctx = Box::new(CaptureContext {
+            preprocessor: Mutex::new(AudioPreprocessor::new(sr)),
+            ring: Arc::new(SpscAudioRing::with_capacity(16_000 * 8)),
+        });
+        let param = (&*ctx as *const CaptureContext) as *mut c_void;
         unsafe {
             obs_source_add_audio_capture_callback(src, Some(audio_capture_trampoline), param);
         }
@@ -181,17 +181,22 @@ impl ObsCaptureHandle {
             LOG_INFO,
             &format!("Attached audio capture: '{source_name}' ({sr} Hz -> 16000 Hz)"),
         );
-        Some(Self {
-            source: src,
-            shared,
-        })
+        Some(Self { source: src, ctx })
+    }
+
+    #[allow(dead_code)]
+    fn total_dropped_samples(&self) -> u64 {
+        self.ctx
+            .ring
+            .dropped_samples()
+            .saturating_add(self.ctx.ring.contention_drops())
     }
 }
 
 impl Drop for ObsCaptureHandle {
     fn drop(&mut self) {
         if !self.source.is_null() {
-            let param = (&*self.shared as *const Mutex<CaptureShared>) as *mut c_void;
+            let param = (&*self.ctx as *const CaptureContext) as *mut c_void;
             unsafe {
                 obs_source_remove_audio_capture_callback(
                     self.source,
@@ -225,19 +230,19 @@ extern "C" fn audio_capture_trampoline(
     } else {
         None
     };
-    let mutex = unsafe { &*(param as *const Mutex<CaptureShared>) };
-    if let Ok(mut guard) = mutex.try_lock() {
-        let CaptureShared {
-            ref mut preprocessor,
-            ref mut ring,
-            ref mut channels,
-        } = *guard;
-        *channels = if p1.is_some() { 2 } else { 1 };
+    let ctx = unsafe { &*(param as *const CaptureContext) };
+    if let Ok(mut prep) = ctx.preprocessor.try_lock() {
         if let Some(ch1) = p1 {
-            preprocessor.process_planar(&[p0, ch1], frames, |s| ring.push(s));
+            prep.process_planar(&[p0, ch1], frames, |s| {
+                let _ = ctx.ring.push(s);
+            });
         } else {
-            preprocessor.process_planar(&[p0], frames, |s| ring.push(s));
+            prep.process_planar(&[p0], frames, |s| {
+                let _ = ctx.ring.push(s);
+            });
         }
+    } else {
+        ctx.ring.record_contention_drop(frames as u64);
     }
 }
 
@@ -584,6 +589,7 @@ impl SuiteRuntime {
             fell_back_to_cpu: false,
             state: state.to_string(),
             message,
+            dropped_audio_samples: 0,
         }
     }
 
@@ -1090,6 +1096,7 @@ impl SuiteRuntime {
                 "Listening on '{}' using {device_desc}.",
                 s.audio_source_name
             ),
+            dropped_audio_samples: 0,
         };
         self.emit_status();
         self.status.clone()
@@ -1298,36 +1305,25 @@ fn spawn_capture_thread(
     rec_start_sec: Arc<Mutex<f64>>,
     sink: EventSink,
 ) -> JoinHandle<()> {
-    let ring_ptr = (&*cap.shared as *const Mutex<CaptureShared>) as usize;
+    let ring = Arc::clone(&cap.ctx.ring);
     thread::spawn(move || {
         let mut vad = VadDetector::new(settings.vad_sensitivity);
         let seg_cfg = SegmenterConfig::for_speed(settings.response_speed, settings.live_partials);
         let mut seg = SpeechSegmenter::new(seg_cfg);
         let mut frame = [0.0f32; FRAME_SAMPLES];
-        let mut gate_counter: u32 = 0;
+        let mut last_gate_check = Instant::now();
         let mut gate_open =
             check_gate_open(&source_name, settings.gate_mode, &settings.mute_source_name);
 
         while running.load(Ordering::Relaxed) {
-            let popped = {
-                let mutex = unsafe { &*(ring_ptr as *const Mutex<CaptureShared>) };
-                if let Ok(mut guard) = mutex.lock() {
-                    guard.ring.pop_exact(&mut frame)
-                } else {
-                    false
-                }
-            };
-            if !popped {
-                thread::sleep(Duration::from_millis(8));
-                continue;
-            }
-
-            // Re-check mute/scene-active safety every 8 frames (~128 ms).
-            gate_counter = gate_counter.wrapping_add(1);
-            if gate_counter.is_multiple_of(8) {
+            // Re-check mute/scene-active on a monotonic timer BEFORE checking empty ring,
+            // so muting mid-sentence resets partial/segment state even with zero new audio.
+            if last_gate_check.elapsed() >= Duration::from_millis(100) {
+                last_gate_check = Instant::now();
                 let next_open =
                     check_gate_open(&source_name, settings.gate_mode, &settings.mute_source_name);
                 if gate_open && !next_open {
+                    ring.clear_consumer();
                     seg.reset();
                     vad.reset();
                     sink.emit(EVENT_PARTIAL, "");
@@ -1336,6 +1332,13 @@ fn spawn_capture_thread(
                 gate_open = next_open;
             }
             if !gate_open {
+                ring.clear_consumer();
+                thread::sleep(Duration::from_millis(16));
+                continue;
+            }
+
+            if !ring.pop_exact(&mut frame) {
+                thread::sleep(Duration::from_millis(8));
                 continue;
             }
 

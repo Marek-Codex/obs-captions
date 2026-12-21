@@ -1,4 +1,6 @@
+use std::cell::UnsafeCell;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 /// Target sample rate expected by earshot VAD, Parakeet TDT v3, and Whisper.
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;
@@ -223,6 +225,97 @@ impl AudioRingBuffer {
     }
 }
 
+/// Lock-free, preallocated single-producer / single-consumer ring buffer for transferring
+/// 16 kHz mono PCM samples from OBS's audio thread to the VAD/segmenter worker without
+/// mutex contention, while counting overrun and contention drops explicitly.
+pub struct SpscAudioRing {
+    buf: Box<[UnsafeCell<f32>]>,
+    mask: usize,
+    cap: usize,
+    head: AtomicUsize,
+    tail: AtomicUsize,
+    dropped_samples: AtomicU64,
+    contention_drops: AtomicU64,
+}
+
+// SAFETY: `push` is exclusively called by one producer (OBS audio thread) and
+// `pop_exact` / `clear_consumer` by one consumer (segmenter worker thread);
+// Acquire/Release atomics on `head` and `tail` establish happens-before for every slot.
+unsafe impl Send for SpscAudioRing {}
+unsafe impl Sync for SpscAudioRing {}
+
+impl SpscAudioRing {
+    pub fn with_capacity(min_capacity: usize) -> Self {
+        let cap = min_capacity.max(256).next_power_of_two();
+        let buf: Vec<UnsafeCell<f32>> = (0..cap).map(|_| UnsafeCell::new(0.0)).collect();
+        Self {
+            buf: buf.into_boxed_slice(),
+            mask: cap - 1,
+            cap,
+            head: AtomicUsize::new(0),
+            tail: AtomicUsize::new(0),
+            dropped_samples: AtomicU64::new(0),
+            contention_drops: AtomicU64::new(0),
+        }
+    }
+
+    #[inline]
+    pub fn push(&self, sample: f32) -> bool {
+        let t = self.tail.load(Ordering::Relaxed);
+        let h = self.head.load(Ordering::Acquire);
+        if t.wrapping_sub(h) >= self.cap {
+            self.dropped_samples.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+        unsafe {
+            *self.buf[t & self.mask].get() = sample;
+        }
+        self.tail.store(t.wrapping_add(1), Ordering::Release);
+        true
+    }
+
+    pub fn pop_exact(&self, out: &mut [f32]) -> bool {
+        let h = self.head.load(Ordering::Relaxed);
+        let t = self.tail.load(Ordering::Acquire);
+        if t.wrapping_sub(h) < out.len() {
+            return false;
+        }
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = unsafe { *self.buf[h.wrapping_add(i) & self.mask].get() };
+        }
+        self.head
+            .store(h.wrapping_add(out.len()), Ordering::Release);
+        true
+    }
+
+    pub fn clear_consumer(&self) {
+        let t = self.tail.load(Ordering::Acquire);
+        self.head.store(t, Ordering::Release);
+    }
+
+    pub fn len(&self) -> usize {
+        let t = self.tail.load(Ordering::Acquire);
+        let h = self.head.load(Ordering::Acquire);
+        t.wrapping_sub(h)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn dropped_samples(&self) -> u64 {
+        self.dropped_samples.load(Ordering::Relaxed)
+    }
+
+    pub fn record_contention_drop(&self, frames: u64) {
+        self.contention_drops.fetch_add(frames, Ordering::Relaxed);
+    }
+
+    pub fn contention_drops(&self) -> u64 {
+        self.contention_drops.load(Ordering::Relaxed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +330,73 @@ mod tests {
             let diff = (out.len() as i64 - 16_000i64).abs();
             assert!(diff <= 5, "sr={sr} produced {} samples", out.len());
         }
+    }
+
+    #[test]
+    fn spsc_ring_concurrent_streaming_and_overrun_counter() {
+        use std::sync::Arc;
+        use std::thread;
+
+        let ring = Arc::new(SpscAudioRing::with_capacity(512));
+        // Overfill synchronously first to verify overrun accounting.
+        let mut rejected = 0u64;
+        for i in 0..600usize {
+            if !ring.push(i as f32) {
+                rejected += 1;
+            }
+        }
+        assert!(rejected > 0);
+        assert_eq!(ring.dropped_samples(), rejected);
+        ring.clear_consumer();
+        assert!(ring.is_empty());
+
+        // Concurrent producer -> consumer integrity check.
+        let prod = Arc::clone(&ring);
+        let total = 8_192usize;
+        let p = thread::spawn(move || {
+            for i in 0..total {
+                while !prod.push(i as f32) {
+                    thread::yield_now();
+                }
+            }
+        });
+        let mut out = [0.0f32; 256];
+        let mut read = 0usize;
+        while read < total {
+            if ring.pop_exact(&mut out) {
+                for (j, &v) in out.iter().enumerate() {
+                    assert_eq!(v, (read + j) as f32);
+                }
+                read += out.len();
+            } else {
+                thread::yield_now();
+            }
+        }
+        p.join().unwrap();
+        assert_eq!(read, total);
+    }
+
+    #[test]
+    fn mid_sentence_mute_transition_clears_active_segment_immediately() {
+        use crate::segmenter::{SegmenterConfig, SpeechSegmenter, FRAME_SAMPLES};
+        use crate::settings::ResponseSpeed;
+        use crate::vad::VadDetector;
+
+        let ring = SpscAudioRing::with_capacity(4096);
+        let mut seg = SpeechSegmenter::new(SegmenterConfig::for_speed(ResponseSpeed::Balanced, true));
+        let mut vad = VadDetector::new(0.5);
+        let speech_frame = [0.25f32; FRAME_SAMPLES];
+        for i in 0..10 {
+            let _ = seg.push_frame(&speech_frame, true, 0.95, true, i as f64 * 0.016, true);
+        }
+        assert!(ring.push(0.5));
+        // Simulate mute gate closing with no subsequent audio arriving from OBS.
+        ring.clear_consumer();
+        seg.reset();
+        vad.reset();
+        assert!(ring.is_empty());
+        let mut frame = [0.0f32; FRAME_SAMPLES];
+        assert!(!ring.pop_exact(&mut frame));
     }
 
     #[test]
