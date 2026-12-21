@@ -19,38 +19,36 @@ PreviewDock::PreviewDock(QWidget *parent)
     header->setSpacing(4);
 
     status_label_ = new QLabel(QString::fromUtf8("\xe2\x97\x8f Not configured"), this);
-    status_label_->setStyleSheet(
-        QString("color: %1; font-size: 11px; font-weight: bold;")
-            .arg(PlexusUi::css(PlexusUi::tokens().warn)));
+    status_label_->setStyleSheet(PlexusUi::pillStyle(PlexusUi::tokens().warn));
 
     activity_label_ = new QLabel("Open Settings to start", this);
     activity_label_->setStyleSheet(PlexusUi::mutedStyle(10));
     activity_label_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
     clear_btn_ = new QPushButton(this);
-    clear_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Trash, 12, PlexusUi::tokens().text));
+    clear_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Trash, 12, PlexusUi::tokens().muted));
     clear_btn_->setIconSize(QSize(12, 12));
     clear_btn_->setToolTip("Clear preview");
     clear_btn_->setStyleSheet(PlexusUi::iconButtonStyle());
-    clear_btn_->setFixedSize(24, 22);
+    clear_btn_->setFixedSize(24, 24);
     connect(clear_btn_, &QPushButton::clicked, this, [this] { clear_captions(); });
 
     pause_btn_ = new QPushButton(this);
-    pause_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Pause, 12, PlexusUi::tokens().text));
+    pause_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Pause, 12, PlexusUi::tokens().muted));
     pause_btn_->setIconSize(QSize(12, 12));
     pause_btn_->setToolTip("Pause / resume captions");
     pause_btn_->setStyleSheet(PlexusUi::iconButtonStyle());
-    pause_btn_->setFixedSize(24, 22);
+    pause_btn_->setFixedSize(24, 24);
     connect(pause_btn_, &QPushButton::clicked, this, [this] {
         if (on_toggle_pause_) on_toggle_pause_();
     });
 
     gear_btn_ = new QPushButton(this);
-    gear_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Gear, 12, PlexusUi::tokens().text));
+    gear_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Gear, 12, PlexusUi::tokens().muted));
     gear_btn_->setIconSize(QSize(12, 12));
     gear_btn_->setToolTip("Open caption settings");
     gear_btn_->setStyleSheet(PlexusUi::iconButtonStyle());
-    gear_btn_->setFixedSize(24, 22);
+    gear_btn_->setFixedSize(24, 24);
     connect(gear_btn_, &QPushButton::clicked, this, [this] {
         if (on_open_settings_) on_open_settings_();
     });
@@ -63,6 +61,7 @@ PreviewDock::PreviewDock(QWidget *parent)
     header->addWidget(gear_btn_);
 
     display_ = new QPlainTextEdit(this);
+    display_->setObjectName("capPreviewDisplay");
     display_->setReadOnly(true);
     display_->setPlaceholderText("Captions will appear here once speech is detected.");
     apply_border(PlexusUi::css(PlexusUi::tokens().line));
@@ -82,8 +81,8 @@ void PreviewDock::apply_border(const QString &border_hex)
 {
     const auto t = PlexusUi::tokens();
     display_->setStyleSheet(QString(
-                                "QPlainTextEdit { background: %1; color: %2; border: 1.5px solid %3; "
-                                "border-radius: 4px; font-size: 13px; padding: 5px; }")
+                                "#capPreviewDisplay { background: %1; color: %2; border: 1px solid %3; "
+                                "border-radius: 6px; font-size: 13px; padding: 6px; }")
                                 .arg(PlexusUi::css(t.sunken), PlexusUi::css(t.text), border_hex));
 }
 
@@ -167,13 +166,13 @@ void PreviewDock::set_runtime_status(const QString &state, bool healthy, bool ca
     QMetaObject::invokeMethod(this, [this, state, healthy, captions_off] {
         captions_off_ = captions_off;
         const auto t = PlexusUi::tokens();
-        const QString col = PlexusUi::css(healthy ? t.ok : (captions_off ? t.muted : t.warn));
+        const QColor c = healthy ? t.ok : (captions_off ? t.muted : t.warn);
         status_label_->setText(QString::fromUtf8("\xe2\x97\x8f %1").arg(state));
-        status_label_->setStyleSheet(QString("color: %1; font-size: 11px; font-weight: bold;").arg(col));
-        apply_border(col);
+        status_label_->setStyleSheet(PlexusUi::pillStyle(c));
+        apply_border(PlexusUi::css(c));
 
         pause_btn_->setIcon(PlexusIcons::make(
-            captions_off ? PlexusIcons::Kind::Play : PlexusIcons::Kind::Pause, 12, t.text));
+            captions_off ? PlexusIcons::Kind::Play : PlexusIcons::Kind::Pause, 12, t.muted));
 
         if (captions_off) {
             activity_label_->setText("Paused");

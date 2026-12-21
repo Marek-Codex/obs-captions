@@ -47,26 +47,8 @@ QString take_rust_string(char *p)
     return s;
 }
 
-QFormLayout *make_form(QWidget *parent = nullptr)
-{
-    auto *f = new QFormLayout(parent);
-    f->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    f->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
-    f->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-    f->setHorizontalSpacing(16);
-    f->setVerticalSpacing(10);
-    return f;
-}
-
-void configure_combo(QComboBox *cb, int min_popup_width = 0)
-{
-    cb->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    cb->setMinimumContentsLength(20);
-    cb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    if (min_popup_width > 0 && cb->view()) {
-        cb->view()->setMinimumWidth(min_popup_width);
-    }
-}
+using PlexusUi::configure_combo;
+using PlexusUi::make_form;
 
 struct EnumSourcesCtx {
     int kind = kSourceKindAudio;
@@ -185,7 +167,18 @@ void SuiteSettingsDialog::build_ui()
     bar->addWidget(reset_btn);
 
     auto *bbox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
-    if (auto *ok = bbox->button(QDialogButtonBox::Ok)) ok->setStyleSheet(PlexusUi::accentButtonStyle());
+    if (auto *ok = bbox->button(QDialogButtonBox::Ok)) {
+        ok->setFixedHeight(28);
+        ok->setStyleSheet(PlexusUi::accentButtonStyle());
+    }
+    if (auto *ap = bbox->button(QDialogButtonBox::Apply)) {
+        ap->setFixedHeight(28);
+        ap->setStyleSheet(PlexusUi::compactActionButtonStyle());
+    }
+    if (auto *ca = bbox->button(QDialogButtonBox::Cancel)) {
+        ca->setFixedHeight(28);
+        ca->setStyleSheet(PlexusUi::compactActionButtonStyle());
+    }
 
     connect(bbox->button(QDialogButtonBox::Ok), &QPushButton::clicked, this, [this] { apply_settings_async(true); });
     connect(bbox->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this] { apply_settings_async(false); });
@@ -245,13 +238,18 @@ QWidget *SuiteSettingsDialog::make_audio_page()
     aux_table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     aux_table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     aux_table_->setMaximumHeight(130);
+    aux_table_->setStyleSheet(PlexusUi::tableStyle());
     aux_lay->addWidget(aux_table_);
 
     auto *aux_btns = new QHBoxLayout;
     aux_add_btn_ = new QPushButton("Add source");
     aux_add_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Plus, 12, PlexusUi::tokens().text));
+    aux_add_btn_->setFixedHeight(26);
+    aux_add_btn_->setStyleSheet(PlexusUi::compactActionButtonStyle());
     aux_remove_btn_ = new QPushButton("Remove");
     aux_remove_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Trash, 12, PlexusUi::tokens().text));
+    aux_remove_btn_->setFixedHeight(26);
+    aux_remove_btn_->setStyleSheet(PlexusUi::compactActionButtonStyle());
     aux_btns->addWidget(aux_add_btn_);
     aux_btns->addWidget(aux_remove_btn_);
     aux_btns->addStretch();
@@ -322,18 +320,28 @@ QWidget *SuiteSettingsDialog::make_model_page()
     auto *actions = new QHBoxLayout;
     actions->setContentsMargins(0, 0, 0, 0);
     actions->setSpacing(6);
+    const auto t = PlexusUi::tokens();
     download_btn_ = new QPushButton("Download");
-    download_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Download, 12, PlexusUi::tokens().onAccent));
+    download_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Download, 12, t.onAccent));
+    download_btn_->setFixedHeight(26);
     download_btn_->setStyleSheet(PlexusUi::accentButtonStyle());
     cancel_btn_ = new QPushButton("Cancel");
-    cancel_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Cancel, 12, PlexusUi::tokens().text));
+    cancel_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Cancel, 12, t.text));
+    cancel_btn_->setFixedHeight(26);
+    cancel_btn_->setStyleSheet(PlexusUi::compactActionButtonStyle());
     cancel_btn_->setVisible(false);
     redownload_btn_ = new QPushButton("Redownload");
-    redownload_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Refresh, 12, PlexusUi::tokens().text));
+    redownload_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Refresh, 12, t.text));
+    redownload_btn_->setFixedHeight(26);
+    redownload_btn_->setStyleSheet(PlexusUi::compactActionButtonStyle());
     delete_btn_ = new QPushButton("Delete");
-    delete_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Trash, 12, PlexusUi::tokens().text));
+    delete_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Trash, 12, t.err));
+    delete_btn_->setFixedHeight(26);
+    delete_btn_->setStyleSheet(PlexusUi::tintButtonStyle(t.err));
     open_folder_btn_ = new QPushButton("Folder");
-    open_folder_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Folder, 12, PlexusUi::tokens().text));
+    open_folder_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Folder, 12, t.text));
+    open_folder_btn_->setFixedHeight(26);
+    open_folder_btn_->setStyleSheet(PlexusUi::compactActionButtonStyle());
 
     actions->addWidget(download_btn_);
     actions->addWidget(cancel_btn_);
@@ -344,12 +352,16 @@ QWidget *SuiteSettingsDialog::make_model_page()
 
     download_progress_ = new QProgressBar;
     download_progress_->setRange(0, 100);
+    download_progress_->setTextVisible(false);
+    download_progress_->setFixedHeight(6);
+    download_progress_->setStyleSheet(PlexusUi::progressBarStyle());
     download_progress_->setVisible(false);
 
     model_status_label_ = new QLabel("Checking...");
     model_status_label_->setWordWrap(true);
     active_device_label_ = new QLabel(QString::fromUtf8("\xe2\x80\x94"));
-    active_device_label_->setWordWrap(true);
+    active_device_label_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    active_device_label_->setStyleSheet(PlexusUi::pillStyle(t.muted));
 
     auto *speed_w = new QWidget;
     auto *speed_l = new QHBoxLayout(speed_w);
@@ -521,6 +533,8 @@ QWidget *SuiteSettingsDialog::make_outputs_page()
     tr_row->setContentsMargins(0, 0, 0, 0);
     auto *tr_browse = new QPushButton("Browse...");
     tr_browse->setIcon(PlexusIcons::make(PlexusIcons::Kind::Folder, 12, PlexusUi::tokens().text));
+    tr_browse->setFixedHeight(26);
+    tr_browse->setStyleSheet(PlexusUi::compactActionButtonStyle());
     tr_row->addWidget(transcript_folder_edit_, 1);
     tr_row->addWidget(tr_browse);
     tf->addRow("Format:", transcript_fmt_combo_);
@@ -546,6 +560,8 @@ QWidget *SuiteSettingsDialog::make_outputs_page()
     lv_row->setContentsMargins(0, 0, 0, 0);
     auto *lv_browse = new QPushButton("Browse...");
     lv_browse->setIcon(PlexusIcons::make(PlexusIcons::Kind::Folder, 12, PlexusUi::tokens().text));
+    lv_browse->setFixedHeight(26);
+    lv_browse->setStyleSheet(PlexusUi::compactActionButtonStyle());
     lv_row->addWidget(live_file_edit_, 1);
     lv_row->addWidget(lv_browse);
     lvf->addRow("Mode:", live_file_mode_combo_);
@@ -579,18 +595,23 @@ QWidget *SuiteSettingsDialog::make_filters_page()
     lay->setSpacing(10);
 
     // Find / replace rules
-    auto *rep_box = new QGroupBox("Word & phrase replacements");
+    auto *rep_box = new QGroupBox("Word && phrase replacements");
     auto *rep_lay = new QVBoxLayout(rep_box);
     filter_table_ = new QTableWidget(0, 2);
     filter_table_->setHorizontalHeaderLabels({"Find", "Replace With"});
     filter_table_->horizontalHeader()->setStretchLastSection(true);
     filter_table_->setMaximumHeight(120);
+    filter_table_->setStyleSheet(PlexusUi::tableStyle());
     rep_lay->addWidget(filter_table_);
     auto *rb = new QHBoxLayout;
     auto *add_f = new QPushButton("Add rule");
     add_f->setIcon(PlexusIcons::make(PlexusIcons::Kind::Plus, 12, PlexusUi::tokens().text));
+    add_f->setFixedHeight(26);
+    add_f->setStyleSheet(PlexusUi::compactActionButtonStyle());
     auto *rem_f = new QPushButton("Remove");
     rem_f->setIcon(PlexusIcons::make(PlexusIcons::Kind::Trash, 12, PlexusUi::tokens().text));
+    rem_f->setFixedHeight(26);
+    rem_f->setStyleSheet(PlexusUi::compactActionButtonStyle());
     rb->addWidget(add_f);
     rb->addWidget(rem_f);
     rb->addStretch();
@@ -610,7 +631,7 @@ QWidget *SuiteSettingsDialog::make_filters_page()
     });
 
     // Custom vocabulary (used by BOTH Parakeet fuzzy matcher and Whisper prompts!)
-    auto *voc_box = new QGroupBox("Custom vocabulary & names");
+    auto *voc_box = new QGroupBox("Custom vocabulary && names");
     auto *voc_lay = new QVBoxLayout(voc_box);
     vocab_edit_ = new QPlainTextEdit;
     vocab_edit_->setMaximumHeight(85);
@@ -658,8 +679,12 @@ QWidget *SuiteSettingsDialog::make_filters_page()
     auto *pb = new QHBoxLayout;
     profanity_add_btn_ = new QPushButton("Add word");
     profanity_add_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Plus, 12, PlexusUi::tokens().text));
+    profanity_add_btn_->setFixedHeight(26);
+    profanity_add_btn_->setStyleSheet(PlexusUi::compactActionButtonStyle());
     profanity_remove_btn_ = new QPushButton("Remove");
     profanity_remove_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Trash, 12, PlexusUi::tokens().text));
+    profanity_remove_btn_->setFixedHeight(26);
+    profanity_remove_btn_->setStyleSheet(PlexusUi::compactActionButtonStyle());
     pb->addWidget(profanity_add_btn_);
     pb->addWidget(profanity_remove_btn_);
     pb->addStretch();
@@ -724,24 +749,38 @@ QWidget *SuiteSettingsDialog::make_advanced_page()
 
 QWidget *SuiteSettingsDialog::make_about_page()
 {
+    const auto t = PlexusUi::tokens();
     auto *w = new QWidget;
-    auto *lay = new QVBoxLayout(w);
-    lay->setContentsMargins(24, 20, 24, 20);
-    lay->setSpacing(12);
+    auto *outer = new QVBoxLayout(w);
+    outer->setContentsMargins(20, 18, 20, 18);
 
-    auto *title = new QLabel("OBS Captions Suite");
-    title->setStyleSheet(QString("font-size: 18px; font-weight: bold; color: %1;").arg(PlexusUi::css(PlexusUi::tokens().accent)));
-    lay->addWidget(title);
+    auto *card = new QFrame(w);
+    card->setObjectName("capAboutCard");
+    card->setFrameShape(QFrame::NoFrame);
+    card->setAttribute(Qt::WA_StyledBackground, true);
+    card->setStyleSheet(PlexusUi::cardFrameStyle("capAboutCard"));
+    auto *lay = new QVBoxLayout(card);
+    lay->setContentsMargins(18, 16, 18, 16);
+    lay->setSpacing(10);
 
-    auto *ver = new QLabel("Version 1.0.0 — Plexus Forge");
-    ver->setStyleSheet(PlexusUi::mutedStyle());
-    lay->addWidget(ver);
+    auto *head = new QHBoxLayout;
+    auto *title = new QLabel("OBS Captions Suite", card);
+    title->setStyleSheet(QString("font-size: 17px; font-weight: 700; color: %1; background: transparent; border: none;")
+                             .arg(PlexusUi::css(t.accent)));
+    auto *pill = new QLabel(QString::fromUtf8("v1.1.0 \xc2\xb7 Plexus Forge"), card);
+    pill->setStyleSheet(PlexusUi::pillStyle(t.accent));
+    head->addWidget(title);
+    head->addStretch();
+    head->addWidget(pill);
+    lay->addLayout(head);
 
     auto *desc = new QLabel(
         "Local live closed captions for OBS Studio 33+ powered by a pure-Rust pipeline "
         "and statically linked Parakeet TDT v3 / Whisper (Vulkan GPU + CPU fallback).\n\n"
-        "Zero cloud API keys, zero ONNX Runtime, zero libcurl, zero Qt6Svg.");
+        "Zero cloud API keys, zero ONNX Runtime, zero libcurl, zero Qt6Svg.",
+        card);
     desc->setWordWrap(true);
+    desc->setStyleSheet("background: transparent; border: none;");
     lay->addWidget(desc);
 
     auto *links = new QLabel(
@@ -749,12 +788,15 @@ QWidget *SuiteSettingsDialog::make_about_page()
         "<a href=\"https://marekcodex.tv\">marekcodex.tv</a> &middot; "
         "<a href=\"https://twitch.tv/marekcodex\">Twitch</a> &middot; "
         "<a href=\"https://ko-fi.com/marekcodex\">Ko-fi</a> &middot; "
-        "<a href=\"https://github.com/Marek-Codex\">GitHub</a>");
+        "<a href=\"https://github.com/Marek-Codex\">GitHub</a>",
+        card);
     links->setOpenExternalLinks(true);
     links->setWordWrap(true);
+    links->setStyleSheet("background: transparent; border: none;");
     lay->addWidget(links);
 
-    lay->addStretch();
+    outer->addWidget(card);
+    outer->addStretch();
     return w;
 }
 
@@ -1106,13 +1148,9 @@ void SuiteSettingsDialog::apply_status_json(const QString &status_json)
     model_loaded_ = s["model_loaded"].toBool();
     const QString dev = s["active_device"].toString();
     const bool has_gpu = s["on_gpu"].toBool() || s["gpu_detected"].toBool();
+    const auto t = PlexusUi::tokens();
     active_device_label_->setText(dev.isEmpty() ? QString::fromUtf8("\xe2\x80\x94") : dev);
-    if (has_gpu) {
-        active_device_label_->setStyleSheet(
-            QString("color: %1; font-weight: 600;").arg(PlexusUi::css(PlexusUi::tokens().ok)));
-    } else {
-        active_device_label_->setStyleSheet("");
-    }
+    active_device_label_->setStyleSheet(PlexusUi::pillStyle(has_gpu ? t.ok : t.muted));
     set_feedback(s["message"].toString(), healthy || ok);
     update_model_actions();
 }

@@ -37,26 +37,8 @@ QString take_rust_string(char *p)
     return s;
 }
 
-QFormLayout *make_form(QWidget *parent = nullptr)
-{
-    auto *f = new QFormLayout(parent);
-    f->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    f->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
-    f->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-    f->setHorizontalSpacing(14);
-    f->setVerticalSpacing(10);
-    return f;
-}
-
-void configure_combo(QComboBox *cb, int min_popup_width = 0)
-{
-    cb->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    cb->setMinimumContentsLength(20);
-    cb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    if (min_popup_width > 0 && cb->view()) {
-        cb->view()->setMinimumWidth(min_popup_width);
-    }
-}
+using PlexusUi::configure_combo;
+using PlexusUi::make_form;
 
 bool enum_audio_sources_proc(void *param, obs_source_t *src)
 {
@@ -96,10 +78,36 @@ void MiniSettingsDialog::build_ui()
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
+    const auto t = PlexusUi::tokens();
     auto *content = new QWidget;
     auto *lay = new QVBoxLayout(content);
-    lay->setContentsMargins(18, 16, 18, 14);
+    lay->setContentsMargins(16, 14, 16, 12);
     lay->setSpacing(12);
+
+    // Compact Plexus Forge Signature header card
+    auto *hdr_card = new QFrame(content);
+    hdr_card->setObjectName("capMiniHeader");
+    hdr_card->setFrameShape(QFrame::NoFrame);
+    hdr_card->setAttribute(Qt::WA_StyledBackground, true);
+    hdr_card->setStyleSheet(PlexusUi::cardFrameStyle("capMiniHeader"));
+    auto *hl = new QHBoxLayout(hdr_card);
+    hl->setContentsMargins(12, 9, 12, 9);
+    hl->setSpacing(8);
+    auto *htxt = new QVBoxLayout;
+    htxt->setSpacing(1);
+    auto *htitle = new QLabel("OBS Captions Mini", hdr_card);
+    htitle->setStyleSheet(QString("font-size: 13px; font-weight: 700; color: %1; background: transparent; border: none;")
+                              .arg(PlexusUi::css(t.text)));
+    auto *hsub = new QLabel(QString::fromUtf8("Local Vulkan / CPU live captions \xc2\xb7 v1.1.0"), hdr_card);
+    hsub->setStyleSheet(PlexusUi::mutedStyle(10));
+    htxt->addWidget(htitle);
+    htxt->addWidget(hsub);
+    active_device_label_ = new QLabel(QString::fromUtf8("\xe2\x80\x94"), hdr_card);
+    active_device_label_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    active_device_label_->setStyleSheet(PlexusUi::pillStyle(t.muted));
+    hl->addLayout(htxt, 1);
+    hl->addWidget(active_device_label_, 0, Qt::AlignVCenter);
+    lay->addWidget(hdr_card);
 
     auto *form = make_form();
 
@@ -138,15 +146,22 @@ void MiniSettingsDialog::build_ui()
     actions->setContentsMargins(0, 0, 0, 0);
     actions->setSpacing(6);
     download_btn_ = new QPushButton("Download");
-    download_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Download, 12, PlexusUi::tokens().onAccent));
+    download_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Download, 12, t.onAccent));
+    download_btn_->setFixedHeight(26);
     download_btn_->setStyleSheet(PlexusUi::accentButtonStyle());
     cancel_btn_ = new QPushButton("Cancel");
-    cancel_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Cancel, 12, PlexusUi::tokens().text));
+    cancel_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Cancel, 12, t.text));
+    cancel_btn_->setFixedHeight(26);
+    cancel_btn_->setStyleSheet(PlexusUi::compactActionButtonStyle());
     cancel_btn_->setVisible(false);
     delete_btn_ = new QPushButton("Delete");
-    delete_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Trash, 12, PlexusUi::tokens().text));
+    delete_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Trash, 12, t.err));
+    delete_btn_->setFixedHeight(26);
+    delete_btn_->setStyleSheet(PlexusUi::tintButtonStyle(t.err));
     open_folder_btn_ = new QPushButton("Folder");
-    open_folder_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Folder, 12, PlexusUi::tokens().text));
+    open_folder_btn_->setIcon(PlexusIcons::make(PlexusIcons::Kind::Folder, 12, t.text));
+    open_folder_btn_->setFixedHeight(26);
+    open_folder_btn_->setStyleSheet(PlexusUi::compactActionButtonStyle());
 
     actions->addWidget(download_btn_);
     actions->addWidget(cancel_btn_);
@@ -157,16 +172,15 @@ void MiniSettingsDialog::build_ui()
 
     download_progress_ = new QProgressBar;
     download_progress_->setRange(0, 100);
+    download_progress_->setTextVisible(false);
+    download_progress_->setFixedHeight(6);
+    download_progress_->setStyleSheet(PlexusUi::progressBarStyle());
     download_progress_->setVisible(false);
     form->addRow("", download_progress_);
 
     model_status_label_ = new QLabel("Checking...");
     model_status_label_->setWordWrap(true);
     form->addRow("Status:", model_status_label_);
-
-    active_device_label_ = new QLabel(QString::fromUtf8("\xe2\x80\x94"));
-    active_device_label_->setWordWrap(true);
-    form->addRow("Device:", active_device_label_);
 
     language_combo_ = new QComboBox;
     struct LangEntry { const char *code; const char *label; };
@@ -222,7 +236,18 @@ void MiniSettingsDialog::build_ui()
     bar->addWidget(feedback_label_, 1);
 
     auto *bbox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
-    if (auto *ok = bbox->button(QDialogButtonBox::Ok)) ok->setStyleSheet(PlexusUi::accentButtonStyle());
+    if (auto *ok = bbox->button(QDialogButtonBox::Ok)) {
+        ok->setFixedHeight(28);
+        ok->setStyleSheet(PlexusUi::accentButtonStyle());
+    }
+    if (auto *ap = bbox->button(QDialogButtonBox::Apply)) {
+        ap->setFixedHeight(28);
+        ap->setStyleSheet(PlexusUi::compactActionButtonStyle());
+    }
+    if (auto *ca = bbox->button(QDialogButtonBox::Cancel)) {
+        ca->setFixedHeight(28);
+        ca->setStyleSheet(PlexusUi::compactActionButtonStyle());
+    }
 
     connect(bbox->button(QDialogButtonBox::Ok), &QPushButton::clicked, this, [this] { apply_settings_async(true); });
     connect(bbox->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this] { apply_settings_async(false); });
@@ -451,13 +476,9 @@ void MiniSettingsDialog::apply_status_json(const QString &status_json)
     model_loaded_ = s["model_loaded"].toBool();
     const QString dev = s["active_device"].toString();
     const bool has_gpu = s["on_gpu"].toBool() || s["gpu_detected"].toBool();
+    const auto t = PlexusUi::tokens();
     active_device_label_->setText(dev.isEmpty() ? QString::fromUtf8("\xe2\x80\x94") : dev);
-    if (has_gpu) {
-        active_device_label_->setStyleSheet(
-            QString("color: %1; font-weight: 600;").arg(PlexusUi::css(PlexusUi::tokens().ok)));
-    } else {
-        active_device_label_->setStyleSheet("");
-    }
+    active_device_label_->setStyleSheet(PlexusUi::pillStyle(has_gpu ? t.ok : t.muted));
     set_feedback(s["message"].toString(), healthy || ok);
     update_model_actions();
 }

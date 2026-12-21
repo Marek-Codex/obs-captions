@@ -184,52 +184,6 @@ extern "C" {
 }
 
 #[cfg(test)]
-#[allow(dead_code, unused_variables)]
-mod stub_bridge {
-    use super::*;
-    pub unsafe fn asr_install_log_callback(_cb: Option<LogCb>) {}
-    pub unsafe fn asr_vulkan_compiled() -> c_int {
-        0
-    }
-    pub unsafe fn asr_vulkan_runtime_present() -> c_int {
-        0
-    }
-    pub unsafe fn asr_probe_devices(_out: *mut RawDeviceInfo, _max: c_int) -> c_int {
-        0
-    }
-    pub unsafe fn asr_load_model(
-        _path: *const c_char,
-        _is_parakeet: c_int,
-        _use_gpu: c_int,
-        _gpu_device: c_int,
-        _allow_fallback: c_int,
-        _n_threads: c_int,
-        out: *mut RawLoadReport,
-    ) -> *mut AsrHandle {
-        if !out.is_null() {
-            (*out).ok = 0;
-        }
-        std::ptr::null_mut()
-    }
-    pub unsafe fn asr_transcribe(
-        _h: *mut AsrHandle,
-        _samples: *const c_float,
-        _n: c_int,
-        _lang: *const c_char,
-        _prompt: *const c_char,
-        _suppress_nst: c_int,
-        _translate: c_int,
-        _thold: c_float,
-        _threads: c_int,
-        _cb: SegCb,
-        _ud: *mut c_void,
-    ) -> c_int {
-        -1
-    }
-    pub unsafe fn asr_free_model(_h: *mut AsrHandle) {}
-}
-
-#[cfg(test)]
 use stub_bridge::*;
 
 type LogHandlerFn = fn(i32, &str);
@@ -498,4 +452,50 @@ impl AsrEngine {
             rejected: false,
         })
     }
+}
+
+#[cfg(test)]
+#[allow(dead_code, unused_variables, clippy::too_many_arguments)]
+mod stub_bridge {
+    use super::*;
+    pub unsafe fn asr_install_log_callback(_cb: Option<LogCb>) {}
+    pub unsafe fn asr_vulkan_compiled() -> c_int {
+        0
+    }
+    pub unsafe fn asr_vulkan_runtime_present() -> c_int {
+        0
+    }
+    pub unsafe fn asr_probe_devices(_out: *mut RawDeviceInfo, _max: c_int) -> c_int {
+        0
+    }
+    pub unsafe fn asr_load_model(
+        _path: *const c_char,
+        _is_parakeet: c_int,
+        _use_gpu: c_int,
+        _gpu_device: c_int,
+        _allow_fallback: c_int,
+        _n_threads: c_int,
+        out: *mut RawLoadReport,
+    ) -> *mut AsrHandle {
+        if !out.is_null() {
+            (*out).ok = 0;
+        }
+        std::ptr::null_mut()
+    }
+    pub unsafe fn asr_transcribe(
+        _h: *mut AsrHandle,
+        _samples: *const c_float,
+        _n: c_int,
+        _lang: *const c_char,
+        _prompt: *const c_char,
+        _suppress_nst: c_int,
+        _translate: c_int,
+        _thold: c_float,
+        _threads: c_int,
+        _cb: SegCb,
+        _ud: *mut c_void,
+    ) -> c_int {
+        -1
+    }
+    pub unsafe fn asr_free_model(_h: *mut AsrHandle) {}
 }

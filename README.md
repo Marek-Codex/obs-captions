@@ -64,7 +64,7 @@ On startup and model load, the plugin probes Vulkan automatically, verifies actu
 ## Installation
 
 ### Option A: Unified Windows Installer (Recommended)
-1. Download **`obs-captions-1.0.0-windows-x64-installer.exe`** from [Releases](https://github.com/Marek-Codex/obs-captions/releases).
+1. Download **`obs-captions-1.1.0-windows-x64-installer.exe`** from [Releases](https://github.com/Marek-Codex/obs-captions/releases).
 2. Close OBS Studio and run the installer.
    - Pick **OBS Captions Suite** or **OBS Captions Mini** during setup.
    - Automatically removes the other edition if you're switching so you never get double captions or GPU contention.
@@ -72,8 +72,8 @@ On startup and model load, the plugin probes Vulkan automatically, verifies actu
 
 ### Option B: Separate Portable ZIPs
 Grab whichever edition you want from [Releases](https://github.com/Marek-Codex/obs-captions/releases):
-- **`obs-captions-suite-1.0.0-windows-x64.zip`**
-- **`obs-captions-mini-1.0.0-windows-x64.zip`**
+- **`obs-captions-suite-1.1.0-windows-x64.zip`**
+- **`obs-captions-mini-1.1.0-windows-x64.zip`**
 
 Close OBS, extract the folder (`obs-captions-suite` or `obs-captions-mini`) into `C:\ProgramData\obs-studio\plugins\`, and reopen OBS.
 
