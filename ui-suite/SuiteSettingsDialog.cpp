@@ -233,11 +233,17 @@ QWidget *SuiteSettingsDialog::make_audio_page()
     auto *aux_lay = new QVBoxLayout(aux_box);
     aux_table_ = new QTableWidget(0, 3);
     aux_table_->setHorizontalHeaderLabels({"Source", "Label", "On"});
+    aux_table_->verticalHeader()->setVisible(false);
+    aux_table_->verticalHeader()->setMinimumSectionSize(36);
+    aux_table_->verticalHeader()->setDefaultSectionSize(40);
     aux_table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    aux_table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    aux_table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    aux_table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
+    aux_table_->setColumnWidth(1, 120);
+    aux_table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
+    aux_table_->setColumnWidth(2, 46);
     aux_table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    aux_table_->setMaximumHeight(130);
+    aux_table_->setMinimumHeight(110);
+    aux_table_->setMaximumHeight(160);
     aux_table_->setStyleSheet(PlexusUi::tableStyle());
     aux_lay->addWidget(aux_table_);
 
@@ -268,6 +274,7 @@ QWidget *SuiteSettingsDialog::make_audio_page()
         aux_table_->insertRow(row);
         auto *cb = new QComboBox;
         configure_combo(cb, 260);
+        cb->setStyleSheet("QComboBox { margin: 3px 4px; padding: 2px 8px; min-height: 24px; }");
         populate_sources(cb, kSourceKindAudio);
         aux_table_->setCellWidget(row, 0, cb);
         aux_table_->setItem(row, 1, new QTableWidgetItem("Chat"));
@@ -599,6 +606,8 @@ QWidget *SuiteSettingsDialog::make_filters_page()
     auto *rep_lay = new QVBoxLayout(rep_box);
     filter_table_ = new QTableWidget(0, 2);
     filter_table_->setHorizontalHeaderLabels({"Find", "Replace With"});
+    filter_table_->verticalHeader()->setVisible(false);
+    filter_table_->verticalHeader()->setDefaultSectionSize(30);
     filter_table_->horizontalHeader()->setStretchLastSection(true);
     filter_table_->setMaximumHeight(120);
     filter_table_->setStyleSheet(PlexusUi::tableStyle());
@@ -767,7 +776,7 @@ QWidget *SuiteSettingsDialog::make_about_page()
     auto *title = new QLabel("OBS Captions Suite", card);
     title->setStyleSheet(QString("font-size: 17px; font-weight: 700; color: %1; background: transparent; border: none;")
                              .arg(PlexusUi::css(t.accent)));
-    auto *pill = new QLabel(QString::fromUtf8("v1.1.0 \xc2\xb7 Plexus Forge"), card);
+    auto *pill = new QLabel(QString::fromUtf8("v1.1.1 \xc2\xb7 Plexus Forge"), card);
     pill->setStyleSheet(PlexusUi::pillStyle(t.accent));
     head->addWidget(title);
     head->addStretch();
@@ -937,6 +946,7 @@ void SuiteSettingsDialog::load_from_json(const QString &json_str)
         aux_table_->insertRow(r);
         auto *cb = new QComboBox;
         configure_combo(cb, 260);
+        cb->setStyleSheet("QComboBox { margin: 3px 4px; padding: 2px 8px; min-height: 24px; }");
         const QString aux_src = ao["source_name"].toString();
         populate_sources(cb, kSourceKindAudio, aux_src);
         const int si = cb->findText(aux_src);

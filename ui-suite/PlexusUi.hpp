@@ -148,7 +148,8 @@ inline QString tableStyle()
     return QString(
                "QTableWidget { background: %1; border: 1px solid %2; border-radius: 6px; gridline-color: %3; font-size: 11px; }"
                "QHeaderView::section { background: %4; color: %5; border: none; border-bottom: 1px solid %2; padding: 5px 8px; font-weight: 700; }"
-               "QTableWidget::item { padding: 4px 8px; border: none; }")
+               "QTableCornerButton::section { background: %4; border: none; }"
+               "QTableWidget::item { padding: 2px 6px; border: none; }")
         .arg(css(t.sunken), css(t.line), rgba(t.line, 90), css(t.card), css(t.muted));
 }
 
