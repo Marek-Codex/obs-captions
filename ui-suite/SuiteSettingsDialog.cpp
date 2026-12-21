@@ -776,7 +776,7 @@ QWidget *SuiteSettingsDialog::make_about_page()
     auto *title = new QLabel("OBS Captions Suite", card);
     title->setStyleSheet(QString("font-size: 17px; font-weight: 700; color: %1; background: transparent; border: none;")
                              .arg(PlexusUi::css(t.accent)));
-    auto *pill = new QLabel(QString::fromUtf8("v1.1.2 \xc2\xb7 Plexus Forge"), card);
+    auto *pill = new QLabel(QString::fromUtf8("v1.1.3 \xc2\xb7 Plexus Forge"), card);
     pill->setStyleSheet(PlexusUi::pillStyle(t.accent));
     head->addWidget(title);
     head->addStretch();

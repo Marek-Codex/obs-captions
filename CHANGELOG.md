@@ -2,6 +2,12 @@
 
 All notable changes to **OBS Captions (Suite & Mini)** are documented in this file.
 
+## [1.1.3] — 2026-12-21
+
+### Fixed
+- **Clean-checkout full-workspace tests (`scripts/test.ps1`):** Extracted `csrc/asr_bridge.cpp` into a reusable `asr_bridge` CMake static target and updated `scripts/test.ps1` to auto-configure/build native static libraries and pass explicit linker flags (including `advapi32.lib` and `/DELAYLOAD` for `obs.dll`, `obs-frontend-api.dll`, and `vulkan-1.dll`) so `cargo test --workspace` runs in one documented command in debug or release (`-Release`).
+- Added `overlay_buffer_ffi_round_trip` unit test in `obs-captions-suite`.
+
 ## [1.1.2] — 2026-12-21
 
 ### Fixed

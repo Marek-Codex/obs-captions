@@ -64,7 +64,7 @@ On startup and model load, the plugin probes Vulkan automatically, verifies actu
 ## Installation
 
 ### Option A: Unified Windows Installer (Recommended)
-1. Download **`obs-captions-1.1.2-windows-x64-installer.exe`** from [Releases](https://github.com/Marek-Codex/obs-captions/releases).
+1. Download **`obs-captions-1.1.3-windows-x64-installer.exe`** from [Releases](https://github.com/Marek-Codex/obs-captions/releases).
 2. Close OBS Studio and run the installer.
    - Pick **OBS Captions Suite** or **OBS Captions Mini** during setup.
    - Automatically removes the other edition if you're switching so you never get double captions or GPU contention.
@@ -72,8 +72,8 @@ On startup and model load, the plugin probes Vulkan automatically, verifies actu
 
 ### Option B: Separate Portable ZIPs
 Grab whichever edition you want from [Releases](https://github.com/Marek-Codex/obs-captions/releases):
-- **`obs-captions-suite-1.1.2-windows-x64.zip`**
-- **`obs-captions-mini-1.1.2-windows-x64.zip`**
+- **`obs-captions-suite-1.1.3-windows-x64.zip`**
+- **`obs-captions-mini-1.1.3-windows-x64.zip`**
 
 Close OBS, extract the folder (`obs-captions-suite` or `obs-captions-mini`) into `C:\ProgramData\obs-studio\plugins\`, and reopen OBS.
 
@@ -119,10 +119,11 @@ Requires Windows x64, Visual Studio 2022 Build Tools (C++ + CMake + Ninja), Rust
 # 1. Bootstrap Qt 6.11.1 & whisper.cpp v1.9.1 (plus OBS 33 headers/libs in .deps\obs\)
 .\scripts\bootstrap-deps.ps1
 
-# 2. Lint, test & build both editions
+# 2. Lint, test full workspace & build both editions
 cargo fmt --all -- --check
+.\scripts\test.ps1
 cargo clippy --workspace -- -D warnings
-.\scripts\build.ps1 -Target All
+.\scripts\build.ps1 -Target All -SkipTests
 
 # 3. Package 2 portable ZIPs + 1 unified installer + SHA256SUMS.txt in dist\
 .\package.ps1 -SkipBuild

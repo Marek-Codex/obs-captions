@@ -309,7 +309,7 @@ bool obs_module_load(void)
         },
         nullptr);
 
-    blog(LOG_INFO, "[obs-captions-suite] Loaded v1.1.2 (Plexus Forge)");
+    blog(LOG_INFO, "[obs-captions-suite] Loaded v1.1.3 (Plexus Forge)");
     return true;
 }
 

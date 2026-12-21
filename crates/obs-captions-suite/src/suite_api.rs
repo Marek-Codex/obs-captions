@@ -343,3 +343,43 @@ pub unsafe extern "C" fn captions_overlay_buf_poll_text(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CStr;
+
+    #[test]
+    fn overlay_buffer_ffi_round_trip() {
+        let buf = captions_overlay_buf_create(2, 4.0);
+        assert!(!buf.is_null());
+
+        let partial = CString::new("hello").unwrap();
+        let committed = CString::new("hello world").unwrap();
+        unsafe {
+            captions_overlay_buf_set_partial(buf, partial.as_ptr());
+            let mut changed = 0;
+            let p1 = captions_overlay_buf_poll_text(buf, &mut changed);
+            assert_eq!(changed, 1);
+            assert!(!p1.is_null());
+            assert_eq!(CStr::from_ptr(p1).to_str().unwrap(), "hello");
+            captions_suite_free_string(p1);
+
+            captions_overlay_buf_push_committed(buf, committed.as_ptr());
+            let p2 = captions_overlay_buf_poll_text(buf, &mut changed);
+            assert_eq!(changed, 1);
+            assert!(!p2.is_null());
+            assert!(CStr::from_ptr(p2).to_str().unwrap().contains("hello world"));
+            captions_suite_free_string(p2);
+
+            captions_overlay_buf_clear(buf);
+            let p3 = captions_overlay_buf_poll_text(buf, &mut changed);
+            assert_eq!(changed, 1);
+            assert!(!p3.is_null());
+            assert_eq!(CStr::from_ptr(p3).to_str().unwrap(), "");
+            captions_suite_free_string(p3);
+
+            captions_overlay_buf_destroy(buf);
+        }
+    }
+}

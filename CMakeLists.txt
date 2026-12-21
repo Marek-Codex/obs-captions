@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(obs-captions-suite VERSION 1.1.2 LANGUAGES C CXX)
+project(obs-captions-suite VERSION 1.1.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,8 +41,31 @@ list(APPEND CMAKE_PREFIX_PATH "${QT6_DEPS_DIR}")
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 set(CMAKE_AUTOMOC ON)
 
-add_library(obs-captions-suite MODULE
+# Shared native ASR bridge static library (also linked by scripts/test.ps1 for workspace tests)
+add_library(asr_bridge STATIC EXCLUDE_FROM_ALL
     csrc/asr_bridge.cpp
+)
+target_include_directories(asr_bridge PRIVATE
+    "${CMAKE_SOURCE_DIR}/include"
+    "${CMAKE_SOURCE_DIR}/csrc"
+    "${OBS_DEPS_DIR}/include"
+)
+if(GGML_VULKAN)
+    target_compile_definitions(asr_bridge PRIVATE OBS_CAPTIONS_HAS_VULKAN=1)
+endif()
+if(MSVC)
+    target_compile_options(asr_bridge PRIVATE /W3 /permissive- /utf-8 /EHsc)
+endif()
+target_link_libraries(asr_bridge PUBLIC
+    whisper
+    parakeet
+    ggml
+    ggml-base
+    ggml-cpu
+    "$<$<BOOL:${GGML_VULKAN}>:ggml-vulkan>"
+)
+
+add_library(obs-captions-suite MODULE
     ui-suite/CaptionOverlaySource.cpp
     ui-suite/PreviewDock.cpp
     ui-suite/SuiteSettingsDialog.cpp
@@ -71,6 +94,7 @@ endif()
 
 target_link_libraries(obs-captions-suite PRIVATE
     "${RUST_STATIC_LIB}"
+    asr_bridge
     whisper
     parakeet
     ggml
@@ -106,7 +130,6 @@ set_target_properties(obs-captions-suite PROPERTIES
 # OBS Captions Mini — thin set-and-forget shell reusing 100% of core/engine
 # ---------------------------------------------------------------------------
 add_library(obs-captions-mini MODULE
-    csrc/asr_bridge.cpp
     ui-suite/CaptionOverlaySource.cpp
     ui-suite/PreviewDock.cpp
     ui-mini/MiniSettingsDialog.cpp
@@ -137,6 +160,7 @@ endif()
 
 target_link_libraries(obs-captions-mini PRIVATE
     "${RUST_STATIC_LIB}"
+    asr_bridge
     whisper
     parakeet
     ggml
