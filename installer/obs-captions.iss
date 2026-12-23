@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.1.3"
+  #define AppVersion "1.1.4"
 #endif
 #ifndef StageRoot
   #define StageRoot "..\dist\stage"
@@ -45,12 +45,12 @@ Name: "mini"; Description: "OBS Captions Mini — single compact window (mic + o
 
 [Files]
 ; Suite edition
-Source: "{#StageRoot}\obs-captions-suite\bin\64bit\obs-captions-suite.dll"; DestDir: "{commonappdata}\obs-studio\plugins\obs-captions-suite\bin\64bit"; Components: suite; Flags: ignoreversion
+Source: "{#StageRoot}\obs-captions-suite\obs-captions-suite.dll"; DestDir: "{commonappdata}\obs-studio\plugins\obs-captions-suite"; Components: suite; Flags: ignoreversion
 Source: "{#StageRoot}\obs-captions-suite\data\fonts\OpenDyslexic-Regular.otf"; DestDir: "{commonappdata}\obs-studio\plugins\obs-captions-suite\data\fonts"; Components: suite; Flags: ignoreversion
 Source: "{#StageRoot}\obs-captions-suite\data\locale\en-US.ini"; DestDir: "{commonappdata}\obs-studio\plugins\obs-captions-suite\data\locale"; Components: suite; Flags: ignoreversion
 
 ; Mini edition
-Source: "{#StageRoot}\obs-captions-mini\bin\64bit\obs-captions-mini.dll"; DestDir: "{commonappdata}\obs-studio\plugins\obs-captions-mini\bin\64bit"; Components: mini; Flags: ignoreversion
+Source: "{#StageRoot}\obs-captions-mini\obs-captions-mini.dll"; DestDir: "{commonappdata}\obs-studio\plugins\obs-captions-mini"; Components: mini; Flags: ignoreversion
 Source: "{#StageRoot}\obs-captions-mini\data\fonts\OpenDyslexic-Regular.otf"; DestDir: "{commonappdata}\obs-studio\plugins\obs-captions-mini\data\fonts"; Components: mini; Flags: ignoreversion
 Source: "{#StageRoot}\obs-captions-mini\data\locale\en-US.ini"; DestDir: "{commonappdata}\obs-studio\plugins\obs-captions-mini\data\locale"; Components: mini; Flags: ignoreversion
 
@@ -106,20 +106,44 @@ begin
   Result := True;
 end;
 
+procedure CleanupLegacyPlugin(PluginDir, DllName: String);
+var
+  LegacyBin: String;
+  BinDir: String;
+begin
+  if not FileExists(PluginDir + '\' + DllName) then
+    Exit;
+
+  LegacyBin := PluginDir + '\bin\64bit';
+  if FileExists(LegacyBin + '\' + DllName) then
+    DeleteFile(LegacyBin + '\' + DllName);
+  if DirExists(LegacyBin) then
+    RemoveDir(LegacyBin);
+  BinDir := PluginDir + '\bin';
+  if DirExists(BinDir) then
+    RemoveDir(BinDir);
+  if FileExists(PluginDir + '\LICENSE') then
+    DeleteFile(PluginDir + '\LICENSE');
+end;
+
 function InitializeSetup(): Boolean;
 var
   ExistingVer: String;
   UninstallKey: String;
   SuiteDll: String;
+  SuiteLegacyDll: String;
   MiniDll: String;
+  MiniLegacyDll: String;
 begin
   Result := WaitForObsClosed('installing', WizardSilent());
   if not Result then
     Exit;
 
   UninstallKey := 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{9F2C6B14-7A3D-4E58-B9C1-2D8F4A6E1055}_is1';
-  SuiteDll := ExpandConstant('{commonappdata}\obs-studio\plugins\obs-captions-suite\bin\64bit\obs-captions-suite.dll');
-  MiniDll := ExpandConstant('{commonappdata}\obs-studio\plugins\obs-captions-mini\bin\64bit\obs-captions-mini.dll');
+  SuiteDll := ExpandConstant('{commonappdata}\obs-studio\plugins\obs-captions-suite\obs-captions-suite.dll');
+  SuiteLegacyDll := ExpandConstant('{commonappdata}\obs-studio\plugins\obs-captions-suite\bin\64bit\obs-captions-suite.dll');
+  MiniDll := ExpandConstant('{commonappdata}\obs-studio\plugins\obs-captions-mini\obs-captions-mini.dll');
+  MiniLegacyDll := ExpandConstant('{commonappdata}\obs-studio\plugins\obs-captions-mini\bin\64bit\obs-captions-mini.dll');
 
   if RegQueryStringValue(HKLM, UninstallKey, 'DisplayVersion', ExistingVer) then
   begin
@@ -155,7 +179,7 @@ begin
       end;
     end;
   end
-  else if (FileExists(SuiteDll) or FileExists(MiniDll)) and (not WizardSilent()) then
+  else if (FileExists(SuiteDll) or FileExists(SuiteLegacyDll) or FileExists(MiniDll) or FileExists(MiniLegacyDll)) and (not WizardSilent()) then
   begin
     if MsgBox(
       'An existing manual installation of OBS Captions (Suite or Mini) was detected.' + #13#10 + #13#10 +
@@ -168,6 +192,17 @@ begin
       Result := False;
       Exit;
     end;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    if WizardIsComponentSelected('suite') then
+      CleanupLegacyPlugin(ExpandConstant('{commonappdata}\obs-studio\plugins\obs-captions-suite'), 'obs-captions-suite.dll');
+    if WizardIsComponentSelected('mini') then
+      CleanupLegacyPlugin(ExpandConstant('{commonappdata}\obs-studio\plugins\obs-captions-mini'), 'obs-captions-mini.dll');
   end;
 end;
 

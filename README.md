@@ -64,7 +64,7 @@ On startup and model load, the plugin probes Vulkan automatically, verifies actu
 ## Installation
 
 ### Option A: Unified Windows Installer (Recommended)
-1. Download **`obs-captions-1.1.3-windows-x64-installer.exe`** from [Releases](https://github.com/Marek-Codex/obs-captions/releases).
+1. Download **`obs-captions-1.1.4-windows-x64-installer.exe`** from [Releases](https://github.com/Marek-Codex/obs-captions/releases).
 2. Close OBS Studio and run the installer.
    - Pick **OBS Captions Suite** or **OBS Captions Mini** during setup.
    - Automatically removes the other edition if you're switching so you never get double captions or GPU contention.
@@ -72,10 +72,14 @@ On startup and model load, the plugin probes Vulkan automatically, verifies actu
 
 ### Option B: Separate Portable ZIPs
 Grab whichever edition you want from [Releases](https://github.com/Marek-Codex/obs-captions/releases):
-- **`obs-captions-suite-1.1.3-windows-x64.zip`**
-- **`obs-captions-mini-1.1.3-windows-x64.zip`**
+- **`obs-captions-suite-1.1.4-windows-x64.zip`**
+- **`obs-captions-mini-1.1.4-windows-x64.zip`**
 
-Close OBS, extract the folder (`obs-captions-suite` or `obs-captions-mini`) into `C:\ProgramData\obs-studio\plugins\`, and reopen OBS.
+Close OBS Studio and extract the folder (`obs-captions-suite` or `obs-captions-mini`) into:
+- **Standard Windows OBS:** `C:\ProgramData\obs-studio\plugins\` → `<plugin>\<plugin>.dll` + `data\` (no `bin\64bit\`)
+- **Portable OBS (`portable_mode` / `--portable`):** `<OBS root>\plugins\` *(portable OBS ignores `ProgramData`)*
+
+If upgrading via ZIP from an older release, delete any legacy `<plugin>\bin\64bit\` folder after extracting so OBS loads only the new flattened DLL without a legacy warning. When switching editions via ZIP, remove the opposite folder (`obs-captions-suite` or `obs-captions-mini`) — downloaded models in `%APPDATA%\obs-captions\models` are preserved. Then reopen OBS Studio.
 
 ---
 

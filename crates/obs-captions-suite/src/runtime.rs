@@ -512,6 +512,13 @@ impl Drop for ActivePipeline {
     }
 }
 
+pub struct PreparedApply {
+    pub gen: u64,
+    pub settings: PluginSettings,
+    pub model_path: std::path::PathBuf,
+    pub is_para: bool,
+}
+
 pub struct SuiteRuntime {
     settings: PluginSettings,
     status: StatusSnapshot,
@@ -526,6 +533,9 @@ pub struct SuiteRuntime {
     download_active: Arc<AtomicBool>,
     standby_device: String,
     standby_has_gpu: bool,
+    standby_probed: bool,
+    apply_gen: u64,
+    shutting_down: bool,
 }
 
 impl Default for SuiteRuntime {
@@ -537,15 +547,11 @@ impl Default for SuiteRuntime {
 impl SuiteRuntime {
     pub fn new() -> Self {
         asr_engine::install_log_handler(obs_ffi::ggml_log_to_obs);
-        let (standby_device, standby_has_gpu) = detect_standby_device();
+        let standby_device = "Standby — checking GPU…".to_string();
         let initial_status = StatusSnapshot {
-            active_backend: if standby_has_gpu {
-                "GPU (Vulkan)".to_string()
-            } else {
-                "CPU".to_string()
-            },
+            active_backend: "Auto".to_string(),
             active_device: standby_device.clone(),
-            gpu_detected: standby_has_gpu,
+            gpu_detected: false,
             ..Default::default()
         };
         Self {
@@ -561,8 +567,57 @@ impl SuiteRuntime {
             download_cancel: Arc::new(AtomicBool::new(false)),
             download_active: Arc::new(AtomicBool::new(false)),
             standby_device,
-            standby_has_gpu,
+            standby_has_gpu: false,
+            standby_probed: false,
+            apply_gen: 0,
+            shutting_down: false,
         }
+    }
+
+    pub fn probe_standby_unlocked() -> (String, bool) {
+        detect_standby_device()
+    }
+
+    pub fn apply_probed_standby(&mut self, device: String, has_gpu: bool) {
+        self.standby_device = device;
+        self.standby_has_gpu = has_gpu;
+        self.standby_probed = true;
+        if !self.status.model_loaded {
+            self.status.active_backend = if has_gpu {
+                "GPU (Vulkan)".to_string()
+            } else {
+                "CPU".to_string()
+            };
+            self.status.gpu_detected = has_gpu;
+            if self.status.active_device.starts_with("Standby") {
+                self.status.active_device = self.standby_device.clone();
+            }
+            self.emit_status();
+        }
+    }
+
+    pub fn standby_probed(&self) -> bool {
+        self.standby_probed
+    }
+
+    pub fn apply_gen(&self) -> u64 {
+        self.apply_gen
+    }
+
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down
+    }
+
+    pub fn reset_shutdown_flag(&mut self) {
+        self.shutting_down = false;
+    }
+
+    pub fn begin_shutdown(&mut self) {
+        self.shutting_down = true;
+        self.apply_gen = self.apply_gen.wrapping_add(1);
+        self.cancel_download();
+        self.stop();
+        self.set_event_sink(EventSink::empty());
     }
 
     fn standby_status(
@@ -626,7 +681,13 @@ impl SuiteRuntime {
         self.sink.emit(EVENT_OVERLAY_TEXT, "");
     }
 
-    pub fn apply(&mut self, incoming: PluginSettings) -> StatusSnapshot {
+    pub fn prepare_apply(&mut self, incoming: PluginSettings) -> Result<PreparedApply, StatusSnapshot> {
+        if self.shutting_down {
+            return Err(self.status.clone());
+        }
+        self.apply_gen = self.apply_gen.wrapping_add(1);
+        let gen = self.apply_gen;
+
         self.stop();
         self.settings = incoming.sanitized();
         let s = self.settings.clone();
@@ -645,7 +706,7 @@ impl SuiteRuntime {
                 true,
             );
             self.emit_status();
-            return self.status.clone();
+            return Err(self.status.clone());
         }
 
         if !is_known_model(&s.model_name) {
@@ -656,7 +717,7 @@ impl SuiteRuntime {
                 false,
             );
             self.emit_status();
-            return self.status.clone();
+            return Err(self.status.clone());
         }
 
         let Some(model_path) = resolve_existing_model_path(&s.model_name) else {
@@ -667,7 +728,7 @@ impl SuiteRuntime {
                 false,
             );
             self.emit_status();
-            return self.status.clone();
+            return Err(self.status.clone());
         };
 
         if s.audio_source_name.trim().is_empty() {
@@ -678,20 +739,72 @@ impl SuiteRuntime {
                 false,
             );
             self.emit_status();
-            return self.status.clone();
+            return Err(self.status.clone());
         }
 
-        let is_para = is_parakeet_model(&s.model_name);
-        let engine = match AsrEngine::load(&model_path, is_para, s.backend, s.cpu_threads) {
+        self.status = StatusSnapshot {
+            ok: true,
+            healthy: false,
+            captions_off: false,
+            model_downloaded: true,
+            model_loaded: false,
+            active_backend: if self.standby_has_gpu {
+                "GPU (Vulkan)".to_string()
+            } else {
+                "Auto".to_string()
+            },
+            active_device: "Loading ASR model in background…".to_string(),
+            on_gpu: false,
+            gpu_detected: self.standby_has_gpu,
+            fell_back_to_cpu: false,
+            state: "Loading model…".to_string(),
+            message: format!("Loading '{}' in background…", s.model_name),
+            dropped_audio_samples: 0,
+        };
+        self.emit_status();
+
+        Ok(PreparedApply {
+            gen,
+            is_para: is_parakeet_model(&s.model_name),
+            settings: s,
+            model_path,
+        })
+    }
+
+    pub fn load_engine_unlocked(prep: &PreparedApply) -> Result<AsrEngine, String> {
+        AsrEngine::load(
+            &prep.model_path,
+            prep.is_para,
+            prep.settings.backend,
+            prep.settings.cpu_threads,
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn finish_apply(
+        &mut self,
+        prep: PreparedApply,
+        load_res: Result<AsrEngine, String>,
+    ) -> StatusSnapshot {
+        if self.shutting_down || self.apply_gen != prep.gen {
+            return self.status.clone();
+        }
+        let s = prep.settings;
+        let engine = match load_res {
             Ok(e) => e,
             Err(e) => {
                 obs_log(LOG_ERROR, &format!("Model load failed: {e}"));
-                self.status = self.standby_status("Model load failed", e.to_string(), true, false);
+                self.status = self.standby_status("Model load failed", e, true, false);
                 self.emit_status();
                 return self.status.clone();
             }
         };
         let report = engine.report().clone();
+        if report.on_gpu {
+            self.standby_has_gpu = true;
+            self.standby_probed = true;
+            self.standby_device = format!("Standby — Vulkan GPU ready ({})", report.device_name);
+        }
 
         let Some(primary_cap) = ObsCaptureHandle::attach(&s.audio_source_name) else {
             self.status = StatusSnapshot {
@@ -1100,6 +1213,15 @@ impl SuiteRuntime {
         };
         self.emit_status();
         self.status.clone()
+    }
+
+    pub fn apply(&mut self, incoming: PluginSettings) -> StatusSnapshot {
+        let prep = match self.prepare_apply(incoming) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        let res = Self::load_engine_unlocked(&prep);
+        self.finish_apply(prep, res)
     }
 
     pub fn on_stream_started(&mut self) {

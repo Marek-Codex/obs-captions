@@ -16,6 +16,8 @@
 #include <QMetaObject>
 #include <QPointer>
 
+#include <atomic>
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -40,7 +42,7 @@ QDockWidget *g_dock_wrapper = nullptr;
 QPointer<MiniSettingsDialog> g_dialog;
 obs_hotkey_id g_hotkey_toggle = OBS_INVALID_HOTKEY_ID;
 obs_hotkey_id g_hotkey_preview = OBS_INVALID_HOTKEY_ID;
-bool g_shutting_down = false;
+std::atomic<bool> g_shutting_down{false};
 bool g_has_saved_settings = false;
 
 QString take_rust_str(char *p)
@@ -79,6 +81,7 @@ void emit_signal(const char *name, const char *text, double display_seconds)
 
 void on_rust_event(int kind, const char *payload_utf8, void *)
 {
+    if (g_shutting_down.load(std::memory_order_acquire)) return;
     const QString payload = payload_utf8 ? QString::fromUtf8(payload_utf8) : QString();
     switch (kind) {
     case CAPTIONS_EVENT_STATUS: {
@@ -201,8 +204,7 @@ void on_frontend_event(obs_frontend_event event, void *)
         }
 
         if (g_has_saved_settings) {
-            const QString saved = take_rust_str(captions_suite_get_settings_json());
-            take_rust_str(captions_suite_apply_settings_json(saved.toUtf8().constData()));
+            captions_suite_start_saved_async();
         }
         break;
     }
@@ -219,14 +221,14 @@ void on_frontend_event(obs_frontend_event event, void *)
         captions_suite_on_recording_stopped();
         break;
     case OBS_FRONTEND_EVENT_EXIT:
-        g_shutting_down = true;
+        g_shutting_down.store(true, std::memory_order_release);
+        captions_suite_shutdown();
         if (g_dialog) {
             g_dialog->close();
             g_dialog = nullptr;
         }
         g_dock_wrapper = nullptr;
         g_dock = nullptr;
-        captions_suite_shutdown();
         break;
     default:
         break;
@@ -242,8 +244,8 @@ void register_bundled_font()
     if (wlen > 1) {
         g_font_path.resize(static_cast<size_t>(wlen - 1));
         MultiByteToWideChar(CP_UTF8, 0, font_path, -1, g_font_path.data(), wlen);
-        if (AddFontResourceExW(g_font_path.c_str(), 0, nullptr)) {
-            PostMessageW(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
+        if (!AddFontResourceExW(g_font_path.c_str(), FR_PRIVATE, nullptr)) {
+            g_font_path.clear();
         }
     }
     bfree(font_path);
@@ -254,7 +256,7 @@ void unregister_bundled_font()
 {
 #ifdef _WIN32
     if (!g_font_path.empty()) {
-        RemoveFontResourceExW(g_font_path.c_str(), 0, nullptr);
+        RemoveFontResourceExW(g_font_path.c_str(), FR_PRIVATE, nullptr);
         g_font_path.clear();
     }
 #endif
@@ -295,13 +297,13 @@ bool obs_module_load(void)
         },
         nullptr);
 
-    blog(LOG_INFO, "[obs-captions-mini] Loaded v1.1.3 (Plexus Forge)");
+    blog(LOG_INFO, "[obs-captions-mini] Loaded v1.1.4 (Plexus Forge)");
     return true;
 }
 
 void obs_module_unload(void)
 {
-    g_shutting_down = true;
+    g_shutting_down.store(true, std::memory_order_release);
     obs_frontend_remove_preload_callback(on_frontend_preload, nullptr);
     obs_frontend_remove_save_callback(on_frontend_save, nullptr);
     obs_frontend_remove_event_callback(on_frontend_event, nullptr);
@@ -314,11 +316,11 @@ void obs_module_unload(void)
         obs_hotkey_unregister(g_hotkey_preview);
         g_hotkey_preview = OBS_INVALID_HOTKEY_ID;
     }
+    captions_suite_shutdown();
     if (g_dialog) {
         g_dialog->close();
         g_dialog = nullptr;
     }
-    captions_suite_shutdown();
     unregister_bundled_font();
     blog(LOG_INFO, "[obs-captions-mini] Unloaded.");
 }

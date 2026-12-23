@@ -8,7 +8,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.1.3",
+    [string]$Version = "1.1.4",
     [switch]$SkipBuild
 )
 
@@ -58,14 +58,12 @@ foreach ($s in $Specs) {
     $PluginStage = Join-Path $StageRoot $PluginName
     $BuildDll = Join-Path $BuildDir "$PluginName.dll"
 
-    New-Item -ItemType Directory -Force -Path (Join-Path $PluginStage "bin\64bit") | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $PluginStage "data\fonts") | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $PluginStage "data\locale") | Out-Null
 
-    Copy-Item -Path $BuildDll -Destination (Join-Path $PluginStage "bin\64bit\$PluginName.dll") -Force
+    Copy-Item -Path $BuildDll -Destination (Join-Path $PluginStage "$PluginName.dll") -Force
     Copy-Item -Path (Join-Path $RepoRoot "data\fonts\OpenDyslexic-Regular.otf") -Destination (Join-Path $PluginStage "data\fonts\OpenDyslexic-Regular.otf") -Force
     Copy-Item -Path (Join-Path $RepoRoot $s.Locale) -Destination (Join-Path $PluginStage "data\locale\en-US.ini") -Force
-    Copy-Item -Path (Join-Path $RepoRoot "LICENSE") -Destination (Join-Path $PluginStage "LICENSE") -Force
 
     # Sanity check: ensure no huge model files accidentally staged
     $huge = Get-ChildItem -Path $PluginStage -Recurse -File | Where-Object { $_.Extension -in ".bin", ".onnx" }
@@ -75,7 +73,7 @@ foreach ($s in $Specs) {
 
     # Separate portable ZIP per edition
     $ZipPath = Join-Path $DistDir "$PluginName-$Version-windows-x64.zip"
-    Compress-Archive -Path $PluginStage -DestinationPath $ZipPath -Force
+    Compress-Archive -Path $PluginStage, (Join-Path $StageRoot "LICENSE") -DestinationPath $ZipPath -Force
     Write-Host "[package] Created $ZipPath"
 }
 

@@ -2,6 +2,12 @@
 
 All notable changes to **OBS Captions (Suite & Mini)** are documented in this file.
 
+## [1.1.4] — 2026-12-23
+
+### Changed & Fixed
+- **Lazy & async startup:** Removed synchronous Vulkan probe from OBS boot (`SuiteRuntime::new()`), unlocked `RUNTIME` across ASR engine loading, added a joined background startup worker (`captions_suite_start_saved_async`), and registered bundled fonts with `FR_PRIVATE` to avoid broadcasting `WM_FONTCHANGE`.
+- **OBS Studio 33+ flattened packaging:** Switched Suite and Mini ZIPs/installers to the flattened layout (`obs-captions-suite\` / `obs-captions-mini\` DLL + `data\`), preserved cached caption models and Suite/Mini switching, added safe legacy `bin\64bit\` cleanup on upgrade, and documented portable OBS ZIP installs.
+
 ## [1.1.3] — 2026-12-21
 
 ### Fixed

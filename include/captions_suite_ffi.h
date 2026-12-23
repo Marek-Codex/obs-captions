@@ -36,6 +36,7 @@ char *captions_suite_get_settings_json(void);
 char *captions_suite_get_defaults_json(void);
 char *captions_suite_get_status_json(void);
 char *captions_suite_apply_settings_json(const char *settings_json_utf8);
+void captions_suite_start_saved_async(void);
 int captions_suite_load_persisted_json(const char *saved_json_utf8, int is_legacy_plexus);
 void captions_suite_toggle_enabled(void);
 

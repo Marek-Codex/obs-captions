@@ -3,13 +3,174 @@ use captions_core::{
     catalog_status, primary_models_dir, remove_model, PluginSettings, RollingCaptionBuffer,
 };
 use std::ffi::{c_char, c_double, c_int, c_void, CStr, CString};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 static RUNTIME: OnceLock<Mutex<SuiteRuntime>> = OnceLock::new();
+
+struct BgQueue {
+    running: bool,
+    probe_needed: bool,
+    startup_delay_ms: Option<u64>,
+    pending_apply: Option<PluginSettings>,
+}
+
+struct BgWorker {
+    state: Arc<(Mutex<BgQueue>, Condvar)>,
+    handle: Mutex<Option<JoinHandle<()>>>,
+}
+
+use std::sync::Arc;
+
+static BG_WORKER: OnceLock<BgWorker> = OnceLock::new();
 
 fn runtime() -> &'static Mutex<SuiteRuntime> {
     RUNTIME.get_or_init(|| Mutex::new(SuiteRuntime::new()))
 }
+
+fn bg_worker() -> &'static BgWorker {
+    BG_WORKER.get_or_init(|| BgWorker {
+        state: Arc::new((
+            Mutex::new(BgQueue {
+                running: true,
+                probe_needed: false,
+                startup_delay_ms: None,
+                pending_apply: None,
+            }),
+            Condvar::new(),
+        )),
+        handle: Mutex::new(None),
+    })
+}
+
+fn run_apply_unlocked(incoming: PluginSettings) -> StatusSnapshot {
+    let prep = match runtime().lock() {
+        Ok(mut guard) => match guard.prepare_apply(incoming) {
+            Ok(p) => p,
+            Err(st) => return st,
+        },
+        Err(_) => return StatusSnapshot::default(),
+    };
+    let load_res = SuiteRuntime::load_engine_unlocked(&prep);
+    runtime()
+        .lock()
+        .map(|mut guard| guard.finish_apply(prep, load_res))
+        .unwrap_or_default()
+}
+
+fn ensure_bg_worker_spawned() {
+    let worker = bg_worker();
+    let mut handle_guard = match worker.handle.lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    if handle_guard.is_some() {
+        return;
+    }
+    let shared = Arc::clone(&worker.state);
+    let jh = thread::spawn(move || {
+        let (lock, cv) = &*shared;
+        loop {
+            let (delay_ms, apply_job, do_probe) = {
+                let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+                while q.running
+                    && !q.probe_needed
+                    && q.startup_delay_ms.is_none()
+                    && q.pending_apply.is_none()
+                {
+                    q = cv.wait(q).unwrap_or_else(|e| e.into_inner());
+                }
+                if !q.running {
+                    return;
+                }
+                if let Some(ms) = q.startup_delay_ms.take() {
+                    (Some(ms), None, false)
+                } else if let Some(next) = q.pending_apply.take() {
+                    (None, Some(next), false)
+                } else if q.probe_needed {
+                    q.probe_needed = false;
+                    (None, None, true)
+                } else {
+                    continue;
+                }
+            };
+
+            if let Some(ms) = delay_ms {
+                let should_load_saved = {
+                    let q = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    let (q, _) = cv
+                        .wait_timeout_while(q, Duration::from_millis(ms), |s| {
+                            s.running && s.pending_apply.is_none()
+                        })
+                        .unwrap_or_else(|e| e.into_inner());
+                    q.running && q.pending_apply.is_none()
+                };
+                if !should_load_saved {
+                    continue;
+                }
+                let saved = runtime().lock().ok().and_then(|g| {
+                    if !g.is_shutting_down() && g.apply_gen() == 0 {
+                        Some(g.settings().clone())
+                    } else {
+                        None
+                    }
+                });
+                if let Some(s) = saved {
+                    let _ = run_apply_unlocked(s);
+                }
+                continue;
+            }
+
+            if let Some(next) = apply_job {
+                let _ = run_apply_unlocked(next);
+                continue;
+            }
+
+            if do_probe {
+                let need = runtime()
+                    .lock()
+                    .map(|g| !g.standby_probed() && !g.is_shutting_down())
+                    .unwrap_or(false);
+                if need {
+                    let (dev, has_gpu) = SuiteRuntime::probe_standby_unlocked();
+                    if let Ok(mut g) = runtime().lock() {
+                        if !g.is_shutting_down() {
+                            g.apply_probed_standby(dev, has_gpu);
+                        }
+                    }
+                }
+            }
+        }
+    });
+    *handle_guard = Some(jh);
+}
+
+fn enqueue_bg<F: FnOnce(&mut BgQueue)>(f: F) {
+    let worker = bg_worker();
+    let (lock, cv) = &*worker.state;
+    {
+        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if !q.running {
+            q.running = true;
+        }
+        f(&mut q);
+        cv.notify_all();
+    }
+    ensure_bg_worker_spawned();
+}
+
+fn cancel_pending_bg_apply() {
+    if let Some(worker) = BG_WORKER.get() {
+        let (lock, cv) = &*worker.state;
+        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+        q.startup_delay_ms = None;
+        q.pending_apply = None;
+        cv.notify_all();
+    }
+}
+
+use crate::runtime::StatusSnapshot;
 
 fn into_c_string(s: String) -> *mut c_char {
     CString::new(s)
@@ -26,24 +187,56 @@ fn read_c_str<'a>(ptr: *const c_char) -> &'a str {
 
 #[no_mangle]
 pub extern "C" fn captions_suite_init() {
-    let _ = runtime();
+    asr_engine::install_log_handler(crate::obs_ffi::ggml_log_to_obs);
+    if let Some(rt) = RUNTIME.get() {
+        if let Ok(mut guard) = rt.lock() {
+            guard.reset_shutdown_flag();
+        }
+    }
 }
 
 #[no_mangle]
 pub extern "C" fn captions_suite_shutdown() {
     if let Some(rt) = RUNTIME.get() {
         if let Ok(mut guard) = rt.lock() {
-            guard.cancel_download();
+            guard.begin_shutdown();
+        }
+    }
+    if let Some(worker) = BG_WORKER.get() {
+        let (lock, cv) = &*worker.state;
+        {
+            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+            q.running = false;
+            q.startup_delay_ms = None;
+            q.pending_apply = None;
+            q.probe_needed = false;
+            cv.notify_all();
+        }
+        let jh = worker.handle.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(h) = jh {
+            let _ = h.join();
+        }
+        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+        q.running = true;
+    }
+    if let Some(rt) = RUNTIME.get() {
+        if let Ok(mut guard) = rt.lock() {
             guard.stop();
-            guard.set_event_sink(EventSink::empty());
         }
     }
 }
 
 #[no_mangle]
 pub extern "C" fn captions_suite_set_event_callback(cb: Option<UiEventCb>, user_data: *mut c_void) {
+    let mut need_probe = false;
     if let Ok(mut guard) = runtime().lock() {
         guard.set_event_sink(EventSink::from_raw(cb, user_data));
+        need_probe = cb.is_some() && !guard.standby_probed();
+    }
+    if need_probe {
+        enqueue_bg(|q| {
+            q.probe_needed = true;
+        });
     }
 }
 
@@ -102,12 +295,18 @@ pub extern "C" fn captions_suite_apply_settings_json(
             );
         }
     };
-    let status = runtime()
-        .lock()
-        .map(|mut g| g.apply(parsed))
-        .unwrap_or_default();
+    cancel_pending_bg_apply();
+    let status = run_apply_unlocked(parsed);
     let json = serde_json::to_string(&status).unwrap_or_else(|_| "{}".to_string());
     into_c_string(json)
+}
+
+#[no_mangle]
+pub extern "C" fn captions_suite_start_saved_async() {
+    enqueue_bg(|q| {
+        q.startup_delay_ms = Some(350);
+        q.probe_needed = true;
+    });
 }
 
 #[no_mangle]
@@ -131,10 +330,22 @@ pub extern "C" fn captions_suite_load_persisted_json(
 
 #[no_mangle]
 pub extern "C" fn captions_suite_toggle_enabled() {
-    if let Ok(mut guard) = runtime().lock() {
-        let mut next = guard.settings().clone();
-        next.captions_enabled = !next.captions_enabled;
-        guard.apply(next);
+    let next = match runtime().lock() {
+        Ok(guard) => {
+            let mut n = guard.settings().clone();
+            n.captions_enabled = !n.captions_enabled;
+            n
+        }
+        Err(_) => return,
+    };
+    if !next.captions_enabled {
+        cancel_pending_bg_apply();
+        let _ = run_apply_unlocked(next);
+    } else {
+        enqueue_bg(|q| {
+            q.startup_delay_ms = None;
+            q.pending_apply = Some(next);
+        });
     }
 }
 
@@ -381,5 +592,14 @@ mod tests {
 
             captions_overlay_buf_destroy(buf);
         }
+    }
+
+    #[test]
+    fn start_saved_async_cancels_and_joins_cleanly() {
+        captions_suite_init();
+        captions_suite_start_saved_async();
+        captions_suite_shutdown();
+        // Reset shutdown flag so subsequent tests in same process remain unaffected.
+        captions_suite_init();
     }
 }
